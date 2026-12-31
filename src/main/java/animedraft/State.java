@@ -3,7 +3,7 @@ package animedraft;
 import java.io.DataInputStream;
 import java.io.IOException;
 
-record State(int phase, int game, int round, int time, int you, int rerolls, Seat[] seats, boolean skill) {
+record State(int phase, int game, int round, int time, int you, int rerolls, Seat[] seats, int mode) {
     static final int LOBBY = 0, DRAFT = 1, SHOWDOWN = 2;
 
     record Pick(String id, String name, int value) {}
@@ -24,7 +24,7 @@ record State(int phase, int game, int round, int time, int you, int rerolls, Sea
             }
             seats[i] = new Seat(name, face, rolledId, rolledName, picked, picks, in.readShort(), in.readByte(), in.readUTF());
         }
-        boolean skill = in.available() > 0 && in.readBoolean();
-        return new State(phase, game, round, time, you, rerolls, seats, skill);
+        int mode = in.available() > 0 ? in.readByte() : 0;
+        return new State(phase, game, round, time, you, rerolls, seats, mode);
     }
 }

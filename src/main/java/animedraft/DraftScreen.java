@@ -15,7 +15,13 @@ import net.minecraft.resources.Identifier;
 class DraftScreen extends Screen {
     private static final String[] STATS = {"Strength", "Speed", "Abilities", "IQ", "Durability"};
     private static final String[] CODES = {"STR", "SPD", "ABL", "IQ", "DUR"};
+    private static final String[] MODES = {"NORMAL", "SKILL TEST", "ZONK"};
     private static final int WHITE = 0xFFFFFFFF, GOLD = 0xFFFFCD28, GRAY = 0xFF777777, DARK = 0xC0102236;
+
+    private static final int[] PLAYER = {0xFFFF4D6D, 0xFF2EC5FF, 0xFF7CFF6B, 0xFFFFB02E,
+            0xFFC56BFF, 0xFF2EF2D0, 0xFFFF7AE0, 0xFFD9F24A};
+    // same order as STATS: strength, speed, abilities, IQ, durability
+    private static final int[] STAT = {0xFFFF5C5C, 0xFF3FD8FF, 0xFFC77DFF, 0xFFFFD23F, 0xFF5CE08A};
 
     private record Hit(int x, int y, int w, int h, Runnable action) {}
 
@@ -40,7 +46,16 @@ class DraftScreen extends Screen {
 
     @Override
     public void extractBackground(GuiGraphicsExtractor graphics, int x, int y, float delta) {
-        graphics.fill(0, 0, width, height, 0x90000000);
+        for (int row = 0; row < height; row += 3) {
+            graphics.fill(0, row, width, row + 3, mix(0xF01B0B45, 0xF0062C4F, row / (float) height));
+        }
+        long time = System.currentTimeMillis();
+        for (int i = 0; i < 70; i++) {
+            int px = Math.floorMod(i * 137 + (int) (time / (60 + i % 5 * 20)), Math.max(1, width));
+            int py = height - Math.floorMod(i * 89 + (int) (time / (25 + i % 7 * 6)), Math.max(1, height));
+            int size = 1 + i % 3 / 2;
+            graphics.fill(px, py, px + size, py + size, alpha(PLAYER[i % PLAYER.length], 120));
+        }
     }
 
     @Override
@@ -83,13 +98,19 @@ class DraftScreen extends Screen {
 
     private void table(State s) {
         String title = s.phase() == State.LOBBY ? "PARTY TABLE" : "RONDE " + Math.max(1, s.round()) + "/5";
+        gradient(218, 3, 204, 24, 0xFFFF3D81, 0xFF7A2BFF);
+        g.fill(218, 27, 422, 29, GOLD);
         text(title, 320, 8, 2f, WHITE);
-        if (s.skill()) text("SKILL TEST", 60, 10, 1f, GOLD);
-        if (s.phase() == State.DRAFT) text(String.valueOf(s.time()), 320, 28, 3f, s.time() <= 5 ? 0xFFFF5555 : WHITE);
+        if (s.mode() > 0) text(MODES[s.mode()], 60, 10, 1f, GOLD);
+        if (s.phase() == State.DRAFT) text(String.valueOf(s.time()), 320, 32, 2.3f, s.time() <= 5 ? 0xFFFF5555 : s.time() <= 10 ? GOLD : 0xFF7CFF6B);
 
         int count = Math.max(1, s.seats().length);
         for (int i = 0; i < s.seats().length; i++) column(s, i, columnX(i, count));
-        for (int i = 1; i < count && count <= 4; i++) text("VS", 640 * i / count, 112, 3f, GOLD);
+        for (int i = 1; i < count && count <= 4; i++) {
+            float beat = 3f + (float) Math.sin(now / 180.0) * 0.25f;
+            text("VS", 640 * i / count + 2, 114, beat, 0xFFFF3D81);
+            text("VS", 640 * i / count, 112, beat, GOLD);
+        }
         flies(s, count);
 
         State.Seat me = s.you() >= 0 && s.you() < s.seats().length ? s.seats()[s.you()] : null;
@@ -117,6 +138,10 @@ class DraftScreen extends Screen {
     private void column(State s, int index, int cx) {
         State.Seat seat = s.seats()[index];
         boolean mine = index == s.you();
+        int accent = PLAYER[index % PLAYER.length];
+        int half = Math.min(62, 320 / Math.max(1, s.seats().length) - 2);
+        panel(cx - half, 46, half * 2, 242, accent);
+        g.fill(cx - 12, 48, cx + 12, 72, accent);
         image(seat.face(), seat.name(), cx - 10, 50, 20, 20);
         fitted(seat.name(), cx, 74, 640 / Math.max(1, s.seats().length) - 4, mine ? GOLD : WHITE);
 
@@ -124,13 +149,13 @@ class DraftScreen extends Screen {
         for (int j = 0; j < 5; j++) {
             int y = 176 + j * 22;
             int x = cx + 16;
-            textRight(STATS[j], x - 5, y + 5, WHITE);
+            textRight(STATS[j], x - 5, y + 5, STAT[j]);
             State.Pick pick = seat.picks()[j];
             boolean open = mine && s.phase() == State.DRAFT && pick == null && !seat.picked()
                     && !DraftClient.ANIM.rolling(seat.name());
-            int border = open && over(x, y, 18, 18) ? GOLD : 0xFF000000;
+            int border = open && over(x, y, 18, 18) ? WHITE : STAT[j];
             g.fill(x - 1, y - 1, x + 19, y + 19, border);
-            g.fill(x, y, x + 18, y + 18, 0xFF6A6A6A);
+            gradient(x, y, 18, 18, mix(STAT[j], 0xFF000000, open ? 0.3f : 0.7f), 0xFF14142E);
             if (pick != null && !DraftClient.ANIM.flying(seat.name(), j)) {
                 image(pick.id(), pick.name(), x, y, 18, 18);
             } else if (open) {
@@ -144,8 +169,8 @@ class DraftScreen extends Screen {
 
     private void card(State s, State.Seat seat, int cx) {
         int x = cx - 38, y = 86, size = 76;
-        g.fill(x - 2, y - 2, x + size + 2, y + size + 2, 0xFF000000);
-        g.fill(x, y, x + size, y + size, 0xFF22344E);
+        g.fill(x - 2, y - 2, x + size + 2, y + size + 2, mix(PLAYER[Math.max(0, java.util.Arrays.asList(s.seats()).indexOf(seat)) % PLAYER.length], WHITE, pulse()));
+        gradient(x, y, size, size, 0xFF3A2470, 0xFF10203F);
         if (s.phase() != State.DRAFT || seat.rolledId().isEmpty()) {
             text("?", cx, y + 22, 4f, GRAY);
             return;
@@ -194,11 +219,17 @@ class DraftScreen extends Screen {
 
     private void showdown(State s) {
         long t = now - DraftClient.ANIM.showdownStart;
-        text("SHOWDOWN!", 320, 10, 3f, WHITE);
+        confetti(t);
+        text("SHOWDOWN!", 322, 12, 3f, 0xFFFF3D81);
+        text("SHOWDOWN!", 320, 10, 3f, GOLD);
         int count = Math.max(1, s.seats().length);
         for (int i = 0; i < s.seats().length; i++) {
             State.Seat seat = s.seats()[i];
             int cx = columnX(i, count);
+            int accent = seat.place() == 1 && t > 2900 + (count - 1) * 500L ? mix(GOLD, WHITE, pulse()) : PLAYER[i % PLAYER.length];
+            int half = Math.min(70, 320 / count - 2);
+            panel(cx - half, 45, half * 2, 258, accent);
+            g.fill(cx - 16, 48, cx + 16, 80, accent);
             image(seat.face(), seat.name(), cx - 14, 50, 28, 28);
             fitted(seat.name(), cx, 82, 640 / count - 4, i == s.you() ? GOLD : WHITE);
             int shown = 0;
@@ -206,12 +237,13 @@ class DraftScreen extends Screen {
                 State.Pick pick = seat.picks()[j];
                 if (pick == null || t < j * 450L) continue;
                 int y = 140 + j * 27, x = cx + 16;
+                g.fill(x - 1, y - 1, x + 25, y + 25, STAT[j]);
                 image(pick.id(), pick.name(), x, y, 24, 24);
                 if (count <= 4) {
-                    textRight(STATS[j], x - 5, y + 3, WHITE);
+                    textRight(STATS[j], x - 5, y + 3, STAT[j]);
                     smallRight(pick.name(), x - 5, y + 15, 0xFFBBBBBB);
                 } else {
-                    textRight(CODES[j], x - 5, y + 8, WHITE);
+                    textRight(CODES[j], x - 5, y + 8, STAT[j]);
                 }
                 text(String.valueOf(pick.value()), x + 20, y + 16, 1f, pick.value() >= 85 ? GOLD : WHITE);
                 shown += pick.value();
@@ -242,6 +274,10 @@ class DraftScreen extends Screen {
 
     private void winner(State.Seat seat) {
         long t = now - detailStart;
+        if (seat.place() == 1) confetti(t);
+        gradient(150, 18, 340, 66, 0xC0FF3D81, 0x807A2BFF);
+        g.fill(150, 84, 490, 86, GOLD);
+        panel(60, 102, 180, 190, 0xFF2EC5FF);
         text(seat.place() == 1 ? "WINNER" : "PERINGKAT " + seat.place(), 320, 24, 2.5f, GOLD);
         text(seat.name(), 320, 48, 4f, WHITE);
 
@@ -250,23 +286,37 @@ class DraftScreen extends Screen {
             if (pick == null) continue;
             int slide = (int) (Math.max(0, 1 - (t - j * 120L) / 300f) * -220);
             int y = 110 + j * 36, x = 170 + slide;
-            textRight(STATS[j], x - 6, y + 6, WHITE);
+            textRight(STATS[j], x - 6, y + 6, STAT[j]);
+            g.fill(x - 2, y - 2, x + 36, y + 36, STAT[j]);
+            g.fill(x + 40, y + 12, x + 68, y + 18, 0xFF202040);
+            g.fill(x + 40, y + 12, x + 40 + Math.clamp(pick.value(), 0, 100) * 28 / 100, y + 18, STAT[j]);
             smallRight(pick.name(), x - 6, y + 20, 0xFFBBBBBB);
             image(pick.id(), pick.name(), x, y, 34, 34);
             text(String.valueOf(pick.value()), x + 30, y + 22, 1.5f, WHITE);
         }
 
-        g.fill(258, 118, 382, 242, 0xFF0AA0FF);
-        g.fill(260, 120, 380, 240, 0xFF073A66);
+        g.fill(254, 114, 386, 246, alpha(GOLD, 60 + (int) (pulse() * 120)));
+        g.fill(258, 118, 382, 242, mix(0xFF2EC5FF, 0xFFFF3D81, pulse()));
+        gradient(260, 120, 120, 120, 0xFF3A2470, 0xFF073A66);
         image(seat.face(), seat.name(), 270, 130, 100, 100);
         if (t > 900) text(seat.grade(), 374, 208, 6f - Math.max(0, 1 - (t - 900) / 200f) * -4, 0xFF5ADCFF);
-        g.fill(260, 248, 380, 288, DARK);
+        panel(260, 248, 120, 40, GOLD);
         text("AVG SCORE", 320, 253, 1f, WHITE);
         text(String.format(Locale.US, "%.1f", seat.total() / 5.0), 320, 267, 2f, WHITE);
 
         radar(seat, 510, 198, 72, Math.min(1, t / 800f));
         button("KEMBALI", 400, 318, 90, 24, 0xFF3060A0, () -> detail = -1);
+        flipButton(DraftClient.state);
         bottomButtons();
+    }
+
+    // the winner flips through the enemies, everyone else flips between the winner and themselves.
+    // On the result page the seats are sorted by rank, so index 0 is the winner.
+    private void flipButton(State s) {
+        int me = s.you(), count = s.seats().length;
+        if (me < 0 || me >= count || count < 2) return;
+        button("FLIP", 500, 318, 80, 24, 0xFF7A3FB0,
+                () -> showDetail(me == 0 ? (detail + 1) % count : detail == me ? 0 : me));
     }
 
     private void radar(State.Seat seat, int cx, int cy, int radius, float grow) {
@@ -281,18 +331,18 @@ class DraftScreen extends Screen {
             oy[i] = cy + (float) Math.sin(angle) * radius;
             vx[i] = cx + (float) Math.cos(angle) * radius * value;
             vy[i] = cy + (float) Math.sin(angle) * radius * value;
-            text(CODES[order[i]], (int) (cx + Math.cos(angle) * (radius + 14)), (int) (cy + Math.sin(angle) * (radius + 12)) - 4, 1f, WHITE);
+            text(CODES[order[i]], (int) (cx + Math.cos(angle) * (radius + 14)), (int) (cy + Math.sin(angle) * (radius + 12)) - 4, 1f, STAT[order[i]]);
         }
-        polygon(vx, vy, 0xA0DCC828);
+        polygon(vx, vy, 0xA0FF3D81);
         for (int i = 0; i < 5; i++) {
             line(cx, cy, ox[i], oy[i], 0x60FFFFFF);
             line(ox[i], oy[i], ox[(i + 1) % 5], oy[(i + 1) % 5], 0x60FFFFFF);
-            line(vx[i], vy[i], vx[(i + 1) % 5], vy[(i + 1) % 5], WHITE);
+            line(vx[i], vy[i], vx[(i + 1) % 5], vy[(i + 1) % 5], GOLD);
         }
     }
 
     private void modeButton(State s, int x, int y, int w, int h) {
-        button(s.skill() ? "MODE: SKILL TEST" : "MODE: NORMAL", x, y, w, h, 0xFF3060A0, () -> DraftClient.send(5));
+        button("MODE: " + MODES[s.mode()], x, y, w, h, 0xFF3060A0, () -> DraftClient.send(5));
     }
 
     private void bottomButtons() {
@@ -305,6 +355,44 @@ class DraftScreen extends Screen {
     }
 
     // ---- drawing helpers ----
+
+    private static int mix(int a, int b, float t) {
+        t = Math.clamp(t, 0f, 1f);
+        int out = 0;
+        for (int shift = 0; shift < 32; shift += 8) {
+            int from = a >>> shift & 255, to = b >>> shift & 255;
+            out |= (int) (from + (to - from) * t) << shift;
+        }
+        return out;
+    }
+
+    private static int alpha(int color, int a) {
+        return color & 0x00FFFFFF | a << 24;
+    }
+
+    private float pulse() {
+        return (float) (Math.sin(now / 250.0) + 1) / 2;
+    }
+
+    private void gradient(int x, int y, int w, int h, int top, int bottom) {
+        for (int row = 0; row < h; row += 2) {
+            g.fill(x, y + row, x + w, y + Math.min(h, row + 2), mix(top, bottom, row / (float) h));
+        }
+    }
+
+    private void panel(int x, int y, int w, int h, int accent) {
+        g.fill(x - 1, y - 1, x + w + 1, y + h + 1, alpha(accent, 170));
+        gradient(x, y, w, h, mix(accent, 0xFF12122C, 0.65f), 0xE60B0B1E);
+        g.fill(x, y, x + w, y + 2, accent);
+    }
+
+    private void confetti(long t) {
+        for (int i = 0; i < 90; i++) {
+            int x = Math.floorMod(i * 71 + (int) (Math.sin(t / 400.0 + i) * 12), 640);
+            int y = Math.floorMod(i * 53 + (int) (t / (8 + i % 6 * 2)), 360);
+            g.fill(x, y, x + 2 + i % 2, y + 4, alpha(PLAYER[i % PLAYER.length], 200));
+        }
+    }
 
     private void polygon(float[] x, float[] y, int color) {
         float top = y[0], bottom = y[0];
@@ -376,8 +464,11 @@ class DraftScreen extends Screen {
     }
 
     private void button(String label, int x, int y, int w, int h, int color, Runnable action) {
-        g.fill(x - 1, y - 1, x + w + 1, y + h + 1, action != null && over(x, y, w, h) ? WHITE : 0xFF000000);
-        g.fill(x, y, x + w, y + h, color);
+        boolean hover = action != null && over(x, y, w, h);
+        int base = hover ? mix(color, WHITE, 0.25f) : color;
+        g.fill(x + 2, y + 3, x + w + 2, y + h + 3, 0x80000000);
+        g.fill(x - 1, y - 1, x + w + 1, y + h + 1, hover ? WHITE : mix(color, WHITE, 0.4f));
+        gradient(x, y, w, h, mix(base, WHITE, 0.2f), mix(base, 0xFF000000, 0.35f));
         text(label, x + w / 2, y + (h - 8) / 2, 1f, WHITE);
         if (action != null) hits.add(new Hit(x, y, w, h, action));
     }
