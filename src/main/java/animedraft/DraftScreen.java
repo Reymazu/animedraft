@@ -1,0 +1,388 @@
+package animedraft;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+
+/** Everything is drawn on a 640x360 canvas that is scaled to fit the window. */
+class DraftScreen extends Screen {
+    private static final String[] STATS = {"Strength", "Speed", "Abilities", "IQ", "Durability"};
+    private static final String[] CODES = {"STR", "SPD", "ABL", "IQ", "DUR"};
+    private static final int WHITE = 0xFFFFFFFF, GOLD = 0xFFFFCD28, GRAY = 0xFF777777, DARK = 0xC0102236;
+
+    private record Hit(int x, int y, int w, int h, Runnable action) {}
+
+    private final List<Hit> hits = new ArrayList<>();
+    private GuiGraphicsExtractor g;
+    private float scale = 1, offsetX, offsetY;
+    private int mouseX, mouseY;
+    private long now;
+    private int detail = -1;       // seat index shown on the winner page
+    private long detailStart;
+    private boolean autoDetailDone;
+    private int game = -1;
+
+    DraftScreen() {
+        super(Component.literal("AnimeDraft"));
+    }
+
+    @Override
+    public boolean isPauseScreen() {
+        return false;
+    }
+
+    @Override
+    public void extractBackground(GuiGraphicsExtractor graphics, int x, int y, float delta) {
+        graphics.fill(0, 0, width, height, 0x90000000);
+    }
+
+    @Override
+    public void extractRenderState(GuiGraphicsExtractor graphics, int x, int y, float delta) {
+        State s = DraftClient.state;
+        if (s == null) return;
+        g = graphics;
+        now = System.currentTimeMillis();
+        scale = Math.min(width / 640f, height / 360f);
+        offsetX = (width - 640 * scale) / 2;
+        offsetY = (height - 360 * scale) / 2;
+        mouseX = (int) ((x - offsetX) / scale);
+        mouseY = (int) ((y - offsetY) / scale);
+        if (game != s.game()) {
+            game = s.game();
+            detail = -1;
+            autoDetailDone = false;
+        }
+        hits.clear();
+
+        g.pose().pushMatrix();
+        g.pose().translate(offsetX, offsetY);
+        g.pose().scale(scale, scale);
+        if (s.phase() == State.SHOWDOWN && now >= DraftClient.ANIM.showdownStart) {
+            if (!autoDetailDone && now - DraftClient.ANIM.showdownStart > 6000) {
+                autoDetailDone = true;
+                for (int i = 0; i < s.seats().length; i++) {
+                    if (s.seats()[i].place() == 1) showDetail(i);
+                }
+            }
+            if (detail >= 0 && detail < s.seats().length) winner(s.seats()[detail]);
+            else showdown(s);
+        } else {
+            table(s);
+        }
+        g.pose().popMatrix();
+    }
+
+    // ---- draft table ----
+
+    private void table(State s) {
+        String title = s.phase() == State.LOBBY ? "PARTY TABLE" : "RONDE " + Math.max(1, s.round()) + "/5";
+        text(title, 320, 8, 2f, WHITE);
+        if (s.phase() == State.DRAFT) text(String.valueOf(s.time()), 320, 28, 3f, s.time() <= 5 ? 0xFFFF5555 : WHITE);
+
+        int count = Math.max(1, s.seats().length);
+        for (int i = 0; i < s.seats().length; i++) column(s, i, columnX(i, count));
+        for (int i = 1; i < count; i++) text("VS", 640 * i / count, 112, 3f, GOLD);
+        flies(s, count);
+
+        State.Seat me = s.you() >= 0 && s.you() < s.seats().length ? s.seats()[s.you()] : null;
+        if (s.phase() == State.LOBBY) {
+            button("MULAI", 250, 318, 140, 26, 0xFF0A8A0A, () -> DraftClient.send(3));
+        } else if (s.phase() == State.DRAFT && me != null) {
+            boolean rolling = DraftClient.ANIM.rolling(me.name());
+            String line = rolling ? "ROLLING..." : me.picked() ? "Nunggu pemain lain..." : "KAMU DAPET " + me.rolledName().toUpperCase(Locale.ROOT);
+            text(line, 320, 298, 1.5f, WHITE);
+            boolean can = !rolling && !me.picked() && s.rerolls() > 0;
+            button("REROLL (" + s.rerolls() + ")", 260, 320, 120, 26, can ? 0xFF0A8A0A : 0xFF555555,
+                    can ? () -> DraftClient.send(2) : null);
+        }
+        button("LEAVE", 582, 8, 50, 16, 0xFFB01505, () -> {
+            DraftClient.send(4);
+            onClose();
+        });
+    }
+
+    private static int columnX(int index, int count) {
+        return 640 * (index * 2 + 1) / (count * 2);
+    }
+
+    private void column(State s, int index, int cx) {
+        State.Seat seat = s.seats()[index];
+        boolean mine = index == s.you();
+        image(seat.face(), seat.name(), cx - 10, 50, 20, 20);
+        text(seat.name(), cx, 74, 1f, mine ? GOLD : WHITE);
+
+        card(s, seat, cx);
+        for (int j = 0; j < 5; j++) {
+            int y = 176 + j * 22;
+            int x = cx + 16;
+            textRight(STATS[j], x - 5, y + 5, WHITE);
+            State.Pick pick = seat.picks()[j];
+            boolean open = mine && s.phase() == State.DRAFT && pick == null && !seat.picked()
+                    && !DraftClient.ANIM.rolling(seat.name());
+            int border = open && over(x, y, 18, 18) ? GOLD : 0xFF000000;
+            g.fill(x - 1, y - 1, x + 19, y + 19, border);
+            g.fill(x, y, x + 18, y + 18, 0xFF6A6A6A);
+            if (pick != null && !DraftClient.ANIM.flying(seat.name(), j)) {
+                image(pick.id(), pick.name(), x, y, 18, 18);
+            } else if (open) {
+                text("+", x + 9, y + 1, 2f, WHITE);
+                int stat = j;
+                // the label is clickable too
+                hits.add(new Hit(cx - 50, y, 85, 18, () -> DraftClient.send(1, stat)));
+            }
+        }
+    }
+
+    private void card(State s, State.Seat seat, int cx) {
+        int x = cx - 38, y = 86, size = 76;
+        g.fill(x - 2, y - 2, x + size + 2, y + size + 2, 0xFF000000);
+        g.fill(x, y, x + size, y + size, 0xFF22344E);
+        if (s.phase() != State.DRAFT || seat.rolledId().isEmpty()) {
+            text("?", cx, y + 22, 4f, GRAY);
+            return;
+        }
+        long elapsed = now - DraftClient.ANIM.rollStart.getOrDefault(seat.name(), 0L);
+        if (elapsed < 0) return;
+        if (elapsed < Anim.ROLL && !DraftClient.CHARACTERS.isEmpty()) {
+            double t = elapsed / (double) Anim.ROLL;
+            double progress = (1 - Math.pow(1 - t, 3)) * 20;   // fast, then slows down
+            int frame = (int) progress;
+            int slide = (int) ((progress - frame) * size);
+            int n = DraftClient.CHARACTERS.size();
+            int seed = Math.floorMod(seat.name().hashCode(), n);
+            g.enableScissor(x, y, x + size, y + size);
+            blit(DraftClient.CHARACTERS.get((seed + frame) % n), x, y + slide, size, size);
+            blit(DraftClient.CHARACTERS.get((seed + frame + 1) % n), x, y + slide - size, size, size);
+            g.disableScissor();
+            return;
+        }
+        float pop = Math.max(0, 1 - (elapsed - Anim.ROLL) / 250f);
+        int grow = (int) (pop * 5);
+        image(seat.rolledId(), seat.rolledName(), x - grow, y - grow, size + grow * 2, size + grow * 2);
+        if (pop > 0) g.fill(x - grow, y - grow, x + size + grow, y + size + grow, (int) (pop * 160) << 24 | 0xFFFFFF);
+        g.fill(x, y + size - 14, x + size, y + size, 0xB0000000);
+        fitted(seat.rolledName(), cx, y + size - 11, size - 4, WHITE);
+    }
+
+    private void flies(State s, int count) {
+        for (Anim.Fly fly : DraftClient.ANIM.flies) {
+            float t = (now - fly.start()) / (float) Anim.FLY;
+            if (t < 0 || t >= 1) continue;
+            for (int i = 0; i < s.seats().length; i++) {
+                if (!s.seats()[i].name().equals(fly.seat())) continue;
+                int cx = columnX(i, count);
+                float e = t * t * (3 - 2 * t);
+                int size = (int) (76 + (18 - 76) * e);
+                int x = (int) (cx - 38 + (cx + 16 - (cx - 38)) * e);
+                int y = (int) (86 + (176 + fly.stat() * 22 - 86) * e - Math.sin(t * Math.PI) * 24);
+                g.fill(x - 2, y - 2, x + size + 2, y + size + 2, GOLD);
+                image(fly.image(), "?", x, y, size, size);
+            }
+        }
+    }
+
+    // ---- showdown ----
+
+    private void showdown(State s) {
+        long t = now - DraftClient.ANIM.showdownStart;
+        text("SHOWDOWN!", 320, 10, 3f, WHITE);
+        int count = Math.max(1, s.seats().length);
+        for (int i = 0; i < s.seats().length; i++) {
+            State.Seat seat = s.seats()[i];
+            int cx = columnX(i, count);
+            image(seat.face(), seat.name(), cx - 14, 50, 28, 28);
+            text(seat.name(), cx, 82, 1f, i == s.you() ? GOLD : WHITE);
+            int shown = 0;
+            for (int j = 0; j < 5; j++) {
+                State.Pick pick = seat.picks()[j];
+                if (pick == null || t < j * 450L) continue;
+                int y = 140 + j * 27, x = cx + 16;
+                image(pick.id(), pick.name(), x, y, 24, 24);
+                textRight(STATS[j], x - 5, y + 3, WHITE);
+                smallRight(pick.name(), x - 5, y + 15, 0xFFBBBBBB);
+                text(String.valueOf(pick.value()), x + 20, y + 16, 1f, pick.value() >= 85 ? GOLD : WHITE);
+                shown += pick.value();
+            }
+            text("TOTAL: " + (t > 2600 ? seat.total() : shown), cx, 288, 1.5f, GOLD);
+            // 4th place appears first, the winner last
+            long appear = 2900 + (count - seat.place()) * 500L;
+            if (t >= appear) {
+                float bounce = 2.6f + Math.max(0, 1 - (t - appear) / 200f) * 2;
+                String[] places = {"1ST", "2ND", "3RD", "4TH"};
+                int[] colors = {GOLD, 0xFFD6E0EA, 0xFFD08A45, 0xFFA8A8B4};
+                int p = Math.clamp(seat.place() - 1, 0, 3);
+                text(places[p], cx, 102, bounce, colors[p]);
+            }
+            int index = i;
+            hits.add(new Hit(cx - 70, 45, 140, 260, () -> showDetail(index)));
+        }
+        text("Klik pemain buat lihat detail", 320, 305, 1f, 0xFFCCCCCC);
+        bottomButtons();
+    }
+
+    private void showDetail(int index) {
+        detail = index;
+        detailStart = now;
+        autoDetailDone = true;
+    }
+
+    private void winner(State.Seat seat) {
+        long t = now - detailStart;
+        text(seat.place() == 1 ? "WINNER" : "PERINGKAT " + seat.place(), 320, 24, 2.5f, GOLD);
+        text(seat.name(), 320, 48, 4f, WHITE);
+
+        for (int j = 0; j < 5; j++) {
+            State.Pick pick = seat.picks()[j];
+            if (pick == null) continue;
+            int slide = (int) (Math.max(0, 1 - (t - j * 120L) / 300f) * -220);
+            int y = 110 + j * 36, x = 170 + slide;
+            textRight(STATS[j], x - 6, y + 6, WHITE);
+            smallRight(pick.name(), x - 6, y + 20, 0xFFBBBBBB);
+            image(pick.id(), pick.name(), x, y, 34, 34);
+            text(String.valueOf(pick.value()), x + 30, y + 22, 1.5f, WHITE);
+        }
+
+        g.fill(258, 118, 382, 242, 0xFF0AA0FF);
+        g.fill(260, 120, 380, 240, 0xFF073A66);
+        image(seat.face(), seat.name(), 270, 130, 100, 100);
+        if (t > 900) text(seat.grade(), 374, 208, 6f - Math.max(0, 1 - (t - 900) / 200f) * -4, 0xFF5ADCFF);
+        g.fill(260, 248, 380, 288, DARK);
+        text("AVG SCORE", 320, 253, 1f, WHITE);
+        text(String.format(Locale.US, "%.1f", seat.total() / 5.0), 320, 267, 2f, WHITE);
+
+        radar(seat, 510, 198, 72, Math.min(1, t / 800f));
+        button("KEMBALI", 400, 318, 90, 24, 0xFF3060A0, () -> detail = -1);
+        bottomButtons();
+    }
+
+    private void radar(State.Seat seat, int cx, int cy, int radius, float grow) {
+        int[] order = {2, 3, 4, 0, 1};   // ABL at the top, then clockwise IQ, DUR, STR, SPD
+        g.fill(cx - radius - 30, cy - radius - 24, cx + radius + 30, cy + radius + 12, 0x80000000);
+        float[] ox = new float[5], oy = new float[5], vx = new float[5], vy = new float[5];
+        for (int i = 0; i < 5; i++) {
+            double angle = Math.toRadians(-90 + i * 72);
+            State.Pick pick = seat.picks()[order[i]];
+            float value = pick == null ? 0 : Math.clamp(pick.value() / 100f, 0f, 1f) * grow;
+            ox[i] = cx + (float) Math.cos(angle) * radius;
+            oy[i] = cy + (float) Math.sin(angle) * radius;
+            vx[i] = cx + (float) Math.cos(angle) * radius * value;
+            vy[i] = cy + (float) Math.sin(angle) * radius * value;
+            text(CODES[order[i]], (int) (cx + Math.cos(angle) * (radius + 14)), (int) (cy + Math.sin(angle) * (radius + 12)) - 4, 1f, WHITE);
+        }
+        polygon(vx, vy, 0xA0DCC828);
+        for (int i = 0; i < 5; i++) {
+            line(cx, cy, ox[i], oy[i], 0x60FFFFFF);
+            line(ox[i], oy[i], ox[(i + 1) % 5], oy[(i + 1) % 5], 0x60FFFFFF);
+            line(vx[i], vy[i], vx[(i + 1) % 5], vy[(i + 1) % 5], WHITE);
+        }
+    }
+
+    private void bottomButtons() {
+        button("REMATCH", 190, 318, 110, 24, 0xFFE08A10, () -> DraftClient.send(3));
+        button("LEAVE", 310, 318, 80, 24, 0xFFB01505, () -> {
+            DraftClient.send(4);
+            onClose();
+        });
+    }
+
+    // ---- drawing helpers ----
+
+    private void polygon(float[] x, float[] y, int color) {
+        float top = y[0], bottom = y[0];
+        for (float v : y) {
+            top = Math.min(top, v);
+            bottom = Math.max(bottom, v);
+        }
+        for (int row = (int) top; row < bottom; row++) {
+            float left = Float.MAX_VALUE, right = -Float.MAX_VALUE, mid = row + 0.5f;
+            for (int i = 0; i < x.length; i++) {
+                int k = (i + 1) % x.length;
+                if ((y[i] <= mid) == (y[k] <= mid)) continue;
+                float at = x[i] + (mid - y[i]) / (y[k] - y[i]) * (x[k] - x[i]);
+                left = Math.min(left, at);
+                right = Math.max(right, at);
+            }
+            if (right > left) g.fill((int) left, row, (int) right, row + 1, color);
+        }
+    }
+
+    private void line(float x1, float y1, float x2, float y2, int color) {
+        int steps = (int) Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1)) + 1;
+        for (int i = 0; i <= steps; i++) {
+            int x = Math.round(x1 + (x2 - x1) * i / steps), y = Math.round(y1 + (y2 - y1) * i / steps);
+            g.fill(x, y, x + 1, y + 1, color);
+        }
+    }
+
+    private void blit(Identifier id, int x, int y, int w, int h) {
+        g.blit(RenderPipelines.GUI_TEXTURED, id, x, y, 0, 0, w, h, w, h);
+    }
+
+    private void image(String key, String fallback, int x, int y, int w, int h) {
+        Identifier id = DraftClient.IMAGES.get(key);
+        if (id != null) {
+            blit(id, x, y, w, h);
+            return;
+        }
+        g.fill(x, y, x + w, y + h, GRAY);
+        text(fallback.isEmpty() ? "?" : fallback.substring(0, 1), x + w / 2, y + h / 4, Math.max(1, h / 18f), WHITE);
+    }
+
+    private void draw(String value, float x, int y, float size, int color) {
+        g.pose().pushMatrix();
+        g.pose().translate(x, y);
+        g.pose().scale(size, size);
+        g.text(font, value, 0, 0, color, true);
+        g.pose().popMatrix();
+    }
+
+    private void text(String value, int cx, int y, float size, int color) {
+        draw(value, cx - font.width(value) * size / 2, y, size, color);
+    }
+
+    private void textRight(String value, int right, int y, int color) {
+        draw(value, right - font.width(value), y, 1f, color);
+    }
+
+    private void smallRight(String value, int right, int y, int color) {
+        draw(value, right - font.width(value) * 0.75f, y, 0.75f, color);
+    }
+
+    private void fitted(String value, int cx, int y, int max, int color) {
+        text(value, cx, y, Math.min(1f, max / (float) Math.max(1, font.width(value))), color);
+    }
+
+    private boolean over(int x, int y, int w, int h) {
+        return mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
+    }
+
+    private void button(String label, int x, int y, int w, int h, int color, Runnable action) {
+        g.fill(x - 1, y - 1, x + w + 1, y + h + 1, action != null && over(x, y, w, h) ? WHITE : 0xFF000000);
+        g.fill(x, y, x + w, y + h, color);
+        text(label, x + w / 2, y + (h - 8) / 2, 1f, WHITE);
+        if (action != null) hits.add(new Hit(x, y, w, h, action));
+    }
+
+    @Override
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (event.button() == 0) {
+            double x = (event.x() - offsetX) / scale, y = (event.y() - offsetY) / scale;
+            // later entries are drawn on top
+            for (int i = hits.size() - 1; i >= 0; i--) {
+                Hit h = hits.get(i);
+                if (x >= h.x() && x < h.x() + h.w() && y >= h.y() && y < h.y() + h.h()) {
+                    hits.clear();
+                    h.action().run();
+                    return true;
+                }
+            }
+        }
+        return super.mouseClicked(event, doubleClick);
+    }
+}
