@@ -1,11 +1,21 @@
 plugins { id 'net.fabricmc.fabric-loom' version '1.20-SNAPSHOT' }
 
+def mc = findProperty('mc') ?: '26.3'
+def fapi = findProperty('fapi') ?: '0.170.0+26.3'
+
 version = '1.0.0'
+base { archivesName = "animedraft-mc${mc}" }
 
 dependencies {
-    minecraft 'com.mojang:minecraft:26.3'
+    minecraft "com.mojang:minecraft:${mc}"
     implementation 'net.fabricmc:fabric-loader:0.20.1'
-    implementation 'net.fabricmc.fabric-api:fabric-api:0.170.0+26.3'
+    implementation "net.fabricmc.fabric-api:fabric-api:${fapi}"
 }
 
 tasks.withType(JavaCompile).configureEach { it.options.release = 25; it.options.encoding = 'UTF-8' }
+
+processResources {
+    def mcVersion = findProperty('mc') ?: '26.3'
+    inputs.property 'mc', mcVersion
+    filesMatching('fabric.mod.json') { expand mc: mcVersion }
+}

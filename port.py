@@ -1,0 +1,40 @@
+# Dipakai GitHub Actions: nyesuaiin source (basis 26.3) ke versi lain.
+import sys, glob, zipfile, pathlib, os
+
+mc = sys.argv[1]
+src = pathlib.Path('src/main/java/animedraft')
+
+def edit(name, old, new):
+    p = src / name
+    s = p.read_text(encoding='utf-8')
+    if old not in s:
+        sys.exit(f'port.py: tidak ketemu di {name}: {old}')
+    p.write_text(s.replace(old, new), encoding='utf-8')
+
+def find_class(simple):
+    roots = ['.gradle', os.path.expanduser('~/.gradle')]
+    for root in roots:
+        for jar in glob.glob(root + '/**/*.jar', recursive=True, include_hidden=True):
+            try:
+                for n in zipfile.ZipFile(jar).namelist():
+                    if n.endswith('/' + simple + '.class') and n.startswith(('net/minecraft/', 'com/mojang/')):
+                        return n[:-6].replace('/', '.')
+            except zipfile.BadZipFile:
+                pass
+    sys.exit('port.py: class tidak ketemu: ' + simple)
+
+if mc == '26.1':
+    edit('DraftClient.java', 'client.gui.screen()', 'client.screen')
+    edit('DraftClient.java', 'client.gui.setScreen', 'client.setScreen')
+
+if mc == '26.4':
+    edit('DraftScreen.java', 'extractBackground(GuiGraphicsExtractor graphics, int x, int y, float delta) {',
+         'extractBackground(GuiGraphicsExtractor graphics) {')
+    edit('DraftScreen.java', 'extractRenderState(GuiGraphicsExtractor graphics, int x, int y, float delta) {',
+         'extractRenderState(GuiGraphicsExtractor graphics) {\n        int x = graphics.mouseX(), y = graphics.mouseY();')
+    edit('DraftScreen.java', 'net.minecraft.client.renderer.RenderPipelines', 'net.minecraft.client.gui.GuiPipeline')
+    edit('DraftScreen.java', 'RenderPipelines.GUI_TEXTURED', 'GuiPipeline.TEXTURED')
+    edit('DraftClient.java', 'import net.minecraft.client.renderer.texture.DynamicTexture;',
+         f"import {find_class('TextureResources')};\nimport {find_class('ExternalTextureProvider')};")
+    edit('DraftClient.java', 'register(id, new DynamicTexture(() -> "animedraft", image));',
+         'registerProvider(id, new ExternalTextureProvider(TextureResources.from2dImage(() -> "animedraft", image)));')
