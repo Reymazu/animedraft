@@ -1,5 +1,6 @@
 package animedraft;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -371,7 +372,7 @@ class DraftScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        if (event.button() == 0) {
+        if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
             double x = (event.x() - offsetX) / scale, y = (event.y() - offsetY) / scale;
             // later entries are drawn on top
             for (int i = hits.size() - 1; i >= 0; i--) {
