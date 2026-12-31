@@ -84,16 +84,18 @@ class DraftScreen extends Screen {
     private void table(State s) {
         String title = s.phase() == State.LOBBY ? "PARTY TABLE" : "RONDE " + Math.max(1, s.round()) + "/5";
         text(title, 320, 8, 2f, WHITE);
+        if (s.skill()) text("SKILL TEST", 60, 10, 1f, GOLD);
         if (s.phase() == State.DRAFT) text(String.valueOf(s.time()), 320, 28, 3f, s.time() <= 5 ? 0xFFFF5555 : WHITE);
 
         int count = Math.max(1, s.seats().length);
         for (int i = 0; i < s.seats().length; i++) column(s, i, columnX(i, count));
-        for (int i = 1; i < count; i++) text("VS", 640 * i / count, 112, 3f, GOLD);
+        for (int i = 1; i < count && count <= 4; i++) text("VS", 640 * i / count, 112, 3f, GOLD);
         flies(s, count);
 
         State.Seat me = s.you() >= 0 && s.you() < s.seats().length ? s.seats()[s.you()] : null;
         if (s.phase() == State.LOBBY) {
             button("MULAI", 250, 318, 140, 26, 0xFF0A8A0A, () -> DraftClient.send(3));
+            modeButton(s, 250, 286, 140, 24);
         } else if (s.phase() == State.DRAFT && me != null) {
             boolean rolling = DraftClient.ANIM.rolling(me.name());
             String line = rolling ? "ROLLING..." : me.picked() ? "Nunggu pemain lain..." : "KAMU DAPET " + me.rolledName().toUpperCase(Locale.ROOT);
@@ -116,7 +118,7 @@ class DraftScreen extends Screen {
         State.Seat seat = s.seats()[index];
         boolean mine = index == s.you();
         image(seat.face(), seat.name(), cx - 10, 50, 20, 20);
-        text(seat.name(), cx, 74, 1f, mine ? GOLD : WHITE);
+        fitted(seat.name(), cx, 74, 640 / Math.max(1, s.seats().length) - 4, mine ? GOLD : WHITE);
 
         card(s, seat, cx);
         for (int j = 0; j < 5; j++) {
@@ -198,30 +200,35 @@ class DraftScreen extends Screen {
             State.Seat seat = s.seats()[i];
             int cx = columnX(i, count);
             image(seat.face(), seat.name(), cx - 14, 50, 28, 28);
-            text(seat.name(), cx, 82, 1f, i == s.you() ? GOLD : WHITE);
+            fitted(seat.name(), cx, 82, 640 / count - 4, i == s.you() ? GOLD : WHITE);
             int shown = 0;
             for (int j = 0; j < 5; j++) {
                 State.Pick pick = seat.picks()[j];
                 if (pick == null || t < j * 450L) continue;
                 int y = 140 + j * 27, x = cx + 16;
                 image(pick.id(), pick.name(), x, y, 24, 24);
-                textRight(STATS[j], x - 5, y + 3, WHITE);
-                smallRight(pick.name(), x - 5, y + 15, 0xFFBBBBBB);
+                if (count <= 4) {
+                    textRight(STATS[j], x - 5, y + 3, WHITE);
+                    smallRight(pick.name(), x - 5, y + 15, 0xFFBBBBBB);
+                } else {
+                    textRight(CODES[j], x - 5, y + 8, WHITE);
+                }
                 text(String.valueOf(pick.value()), x + 20, y + 16, 1f, pick.value() >= 85 ? GOLD : WHITE);
                 shown += pick.value();
             }
-            text("TOTAL: " + (t > 2600 ? seat.total() : shown), cx, 288, 1.5f, GOLD);
+            text("TOTAL: " + (t > 2600 ? seat.total() : shown), cx, 288, count <= 4 ? 1.5f : 1f, GOLD);
             // 4th place appears first, the winner last
             long appear = 2900 + (count - seat.place()) * 500L;
             if (t >= appear) {
                 float bounce = 2.6f + Math.max(0, 1 - (t - appear) / 200f) * 2;
-                String[] places = {"1ST", "2ND", "3RD", "4TH"};
-                int[] colors = {GOLD, 0xFFD6E0EA, 0xFFD08A45, 0xFFA8A8B4};
-                int p = Math.clamp(seat.place() - 1, 0, 3);
+                String[] places = {"1ST", "2ND", "3RD", "4TH", "5TH", "6TH", "7TH", "8TH"};
+                int[] colors = {GOLD, 0xFFD6E0EA, 0xFFD08A45, 0xFFA8A8B4, 0xFFA8A8B4, 0xFFA8A8B4, 0xFFA8A8B4, 0xFFA8A8B4};
+                int p = Math.clamp(seat.place() - 1, 0, 7);
                 text(places[p], cx, 102, bounce, colors[p]);
             }
             int index = i;
-            hits.add(new Hit(cx - 70, 45, 140, 260, () -> showDetail(index)));
+            int hitWidth = Math.min(140, 640 / count);
+            hits.add(new Hit(cx - hitWidth / 2, 45, hitWidth, 260, () -> showDetail(index)));
         }
         text("Klik pemain buat lihat detail", 320, 305, 1f, 0xFFCCCCCC);
         bottomButtons();
@@ -284,7 +291,12 @@ class DraftScreen extends Screen {
         }
     }
 
+    private void modeButton(State s, int x, int y, int w, int h) {
+        button(s.skill() ? "MODE: SKILL TEST" : "MODE: NORMAL", x, y, w, h, 0xFF3060A0, () -> DraftClient.send(5));
+    }
+
     private void bottomButtons() {
+        modeButton(DraftClient.state, 60, 318, 120, 24);
         button("REMATCH", 190, 318, 110, 24, 0xFFE08A10, () -> DraftClient.send(3));
         button("LEAVE", 310, 318, 80, 24, 0xFFB01505, () -> {
             DraftClient.send(4);
