@@ -38,3 +38,13 @@ if mc == '26.4':
          f"import {find_class('TextureResources')};\nimport {find_class('ExternalTextureProvider')};")
     edit('DraftClient.java', 'register(id, new DynamicTexture(() -> "animedraft", image));',
          'registerProvider(id, new ExternalTextureProvider(TextureResources.from2dImage(() -> "animedraft", image)));')
+
+# sounds.json: sounds/<name>.ogg if you added one, otherwise a vanilla sound
+import json
+SOUNDS = {'swap': 'block.bell.use', 'timer': 'block.note_block.bit', 'throw': 'entity.ender_pearl.throw', 'place': 'block.amethyst_block.place', 'drum': 'block.note_block.basedrum', 'rare': 'block.note_block.chime', 'epic': 'block.beacon.activate', 'legendary': 'item.totem.use', 'secret': 'entity.ender_dragon.growl', 'common': 'entity.experience_orb.pickup', 'rank': 'block.note_block.pling', 'detail': 'entity.player.levelup', 'click': 'ui.button.click', 'spin': 'block.note_block.hat', 'winner': 'ui.toast.challenge_complete'}
+assets = pathlib.Path('src/main/resources/assets/animedraft')
+(assets / 'sounds').mkdir(parents=True, exist_ok=True)
+(assets / 'sounds.json').write_text(json.dumps({
+    name: {'sounds': ['animedraft:' + name] if (assets / 'sounds' / (name + '.ogg')).is_file()
+           else [{'name': 'minecraft:' + vanilla, 'type': 'event'}]}
+    for name, vanilla in SOUNDS.items()}, indent=2))

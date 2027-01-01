@@ -1,0 +1,27 @@
+name: build
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { mc: '26.1', fapi: '0.145.1+26.1' }
+          - { mc: '26.2', fapi: '0.161.0+26.2' }
+          - { mc: '26.3', fapi: '0.170.0+26.3' }
+          - { mc: '26.4', fapi: '0.169.4+26.4' }
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          java-version: '25'
+          distribution: 'microsoft'
+      # download Minecraft dulu, port.py butuh jar-nya
+      - run: sh ./gradlew help -Pmc=${{ matrix.mc }} -Pfapi=${{ matrix.fapi }}
+      - run: python3 port.py ${{ matrix.mc }}
+      - run: sh ./gradlew build -Pmc=${{ matrix.mc }} -Pfapi=${{ matrix.fapi }} --stacktrace
+      - uses: actions/upload-artifact@v7
+        with:
+          path: build/libs/*.jar
+          archive: false
