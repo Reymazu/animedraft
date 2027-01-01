@@ -28,6 +28,9 @@ if mc == '26.1':
     edit('DraftClient.java', 'client.gui.setScreen', 'client.setScreen')
 
 if mc == '26.4':
+    # 26.4 wants a Holder for UI sounds
+    edit('DraftScreen.java', 'SoundEvent.createVariableRangeEvent(Identifier.fromNamespaceAndPath("animedraft", id))',
+         'net.minecraft.core.Holder.direct(SoundEvent.createVariableRangeEvent(Identifier.fromNamespaceAndPath("animedraft", id)))')
     edit('DraftScreen.java', 'extractBackground(GuiGraphicsExtractor graphics, int x, int y, float delta) {',
          'extractBackground(GuiGraphicsExtractor graphics) {')
     edit('DraftScreen.java', 'extractRenderState(GuiGraphicsExtractor graphics, int x, int y, float delta) {',
