@@ -29,14 +29,15 @@ if mc == '26.1':
 
 if mc == '26.4':
     # 26.4 wants a Holder for UI sounds
-    edit('DraftScreen.java', 'SoundEvent.createVariableRangeEvent(Identifier.fromNamespaceAndPath("animedraft", id))',
-         'net.minecraft.core.Holder.direct(SoundEvent.createVariableRangeEvent(Identifier.fromNamespaceAndPath("animedraft", id)))')
-    edit('DraftScreen.java', 'extractBackground(GuiGraphicsExtractor graphics, int x, int y, float delta) {',
-         'extractBackground(GuiGraphicsExtractor graphics) {')
-    edit('DraftScreen.java', 'extractRenderState(GuiGraphicsExtractor graphics, int x, int y, float delta) {',
-         'extractRenderState(GuiGraphicsExtractor graphics) {\n        int x = graphics.mouseX(), y = graphics.mouseY();')
-    edit('DraftScreen.java', 'net.minecraft.client.renderer.RenderPipelines', 'net.minecraft.client.gui.GuiPipeline')
-    edit('DraftScreen.java', 'RenderPipelines.GUI_TEXTURED', 'GuiPipeline.TEXTURED')
+    for screen in ('DraftScreen.java', 'BattleScreen.java'):
+        edit(screen, 'SoundEvent.createVariableRangeEvent(Identifier.fromNamespaceAndPath("animedraft", id))',
+             'net.minecraft.core.Holder.direct(SoundEvent.createVariableRangeEvent(Identifier.fromNamespaceAndPath("animedraft", id)))')
+        edit(screen, 'extractBackground(GuiGraphicsExtractor graphics, int x, int y, float delta) {',
+             'extractBackground(GuiGraphicsExtractor graphics) {')
+        edit(screen, 'extractRenderState(GuiGraphicsExtractor graphics, int x, int y, float delta) {',
+             'extractRenderState(GuiGraphicsExtractor graphics) {\n        int x = graphics.mouseX(), y = graphics.mouseY();')
+        edit(screen, 'net.minecraft.client.renderer.RenderPipelines', 'net.minecraft.client.gui.GuiPipeline')
+        edit(screen, 'RenderPipelines.GUI_TEXTURED', 'GuiPipeline.TEXTURED')
     edit('DraftClient.java', 'import net.minecraft.client.renderer.texture.DynamicTexture;',
          f"import {find_class('TextureResources')};\nimport {find_class('ExternalTextureProvider')};")
     edit('DraftClient.java', 'register(id, new DynamicTexture(() -> "animedraft", image));',
@@ -51,3 +52,6 @@ assets = pathlib.Path('src/main/resources/assets/animedraft')
     name: {'sounds': ['animedraft:' + name] if (assets / 'sounds' / (name + '.ogg')).is_file()
            else [{'name': 'minecraft:' + vanilla, 'type': 'event'}]}
     for name, vanilla in SOUNDS.items()}, indent=2))
+
+# effect textures and item models for the custom ability visuals
+exec(pathlib.Path('fxart.py').read_text(encoding='utf-8'))
