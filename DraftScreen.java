@@ -364,7 +364,7 @@ class DraftScreen extends Screen {
     }
 
     private void showDetail(int index) {
-        sound("detail", 1.2f, 0.6f);
+        sound("detail", 1f, 0.6f);
         detail = index;
         detailStart = now;
         autoDetailDone = true;
@@ -583,7 +583,7 @@ class DraftScreen extends Screen {
 
     private void sound(String id, float pitch, float volume) {
         Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(
-                SoundEvent.createVariableRangeEvent(Identifier.fromNamespaceAndPath("animedraft", id)), pitch, volume));
+                SoundEvent.createVariableRangeEvent(Identifier.fromNamespaceAndPath("animedraft", id)), pitch, 1f));   // always full volume
     }
 
     private boolean crossed(long moment) {
@@ -615,8 +615,8 @@ class DraftScreen extends Screen {
             lastTime = s.time();
         }
         for (Anim.Fly fly : DraftClient.ANIM.flies) {
-            if (crossed(fly.start())) sound("throw", 1.4f, 0.5f);
-            if (crossed(fly.start() + Anim.FLY)) sound("place", 1.2f, 1f);
+            if (crossed(fly.start())) sound("throw", 1f, 0.5f);
+            if (crossed(fly.start() + Anim.FLY)) sound("place", 1f, 1f);
         }
         if (s.phase() == State.SHOWDOWN) {
             long begin = DraftClient.ANIM.showdownStart;
@@ -634,11 +634,11 @@ class DraftScreen extends Screen {
     /** The rarer the character, the bigger the sound. With rarity hidden everything sounds the same. */
     private void reveal(String rare) {
         switch (showRarity ? rare.toUpperCase(Locale.ROOT) : "") {
-            case "RARE" -> sound("rare", 1.2f, 1f);
-            case "EPIC" -> sound("epic", 1.4f, 1f);
-            case "LEGENDARY", "MYTHIC" -> sound("legendary", 1.2f, 0.6f);
+            case "RARE" -> sound("rare", 1f, 1f);
+            case "EPIC" -> sound("epic", 1f, 1f);
+            case "LEGENDARY", "MYTHIC" -> sound("legendary", 1f, 0.6f);
             case "SECRET" -> {
-                sound("secret", 1.4f, 0.6f);
+                sound("secret", 1f, 0.6f);
                 
             }
             default -> sound("common", 1f, 0.8f);
