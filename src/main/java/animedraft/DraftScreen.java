@@ -15,7 +15,7 @@ import net.minecraft.resources.Identifier;
 class DraftScreen extends Screen {
     private static final String[] STATS = {"Strength", "Speed", "Abilities", "IQ", "Durability"};
     private static final String[] CODES = {"STR", "SPD", "ABL", "IQ", "DUR"};
-    private static final String[] MODES = {"NORMAL", "SKILL TEST", "ZONK"};
+    private static final String[] MODES = {"NORMAL", "SKILL TEST", "ZONK", "BLIND"};
     private static final int WHITE = 0xFFFFFFFF, GOLD = 0xFFFFCD28, GRAY = 0xFF777777, DARK = 0xC0102236;
 
     private static final int[] PLAYER = {0xFFFF4D6D, 0xFF2EC5FF, 0xFF7CFF6B, 0xFFFFB02E,
@@ -34,9 +34,14 @@ class DraftScreen extends Screen {
     private long detailStart;
     private boolean autoDetailDone;
     private int game = -1;
+    private boolean showRarity = true;   // set by the server
+    private boolean devOpen;
+    private int swap = -1;         // bench preview: chosen stat, nothing is sent before READY
+    private long benchStart, clickAt;
+    private int clickX, clickY;
 
     DraftScreen() {
-        super(Component.literal("AnimeDraft"));
+        super(Component.literal("Draft Char"));
     }
 
     @Override
@@ -74,6 +79,13 @@ class DraftScreen extends Screen {
             detail = -1;
             autoDetailDone = false;
         }
+        if (s.phase() != State.DRAFT || s.round() != 7) {
+            swap = -1;
+            benchStart = 0;
+        } else if (benchStart == 0) {
+            benchStart = now;
+        }
+        showRarity = s.dev().rarity();
         hits.clear();
 
         g.pose().pushMatrix();
@@ -91,13 +103,26 @@ class DraftScreen extends Screen {
         } else {
             table(s);
         }
+        if (s.dev().admin()) button("DEV", 8, 26, 40, 14, 0xFF7A3FB0, () -> devOpen = !devOpen);
+        if (benchStart > 0 && now - benchStart < 1400) {
+            float in = Math.min(1, (now - benchStart) / 250f);
+            int w = (int) (640 * in);
+            gradient(320 - w / 2, 140, w, 60, 0xF0FF3D81, 0xF07A2BFF);
+            text("SWAP TIME!", 320, 154, 4f * in, GOLD);
+        }
+        if (devOpen && s.dev().admin()) devPanel(s);
+        long ripple = now - clickAt;
+        if (ripple < 300) {
+            int r = (int) (ripple / 10) + 2;
+            outline(clickX - r, clickY - r, r * 2, r * 2, alpha(GOLD, (int) (255 - ripple * 0.8)), 2);
+        }
         g.pose().popMatrix();
     }
 
     // ---- draft table ----
 
     private void table(State s) {
-        String title = s.phase() == State.LOBBY ? "PARTY TABLE" : "RONDE " + Math.max(1, s.round()) + "/5";
+        String title = s.phase() == State.LOBBY ? "DRAFT CHAR" : s.round() == 7 ? "BENCH SWAP" : "RONDE " + Math.max(1, s.round()) + "/6";
         gradient(218, 3, 204, 24, 0xFFFF3D81, 0xFF7A2BFF);
         g.fill(218, 27, 422, 29, GOLD);
         text(title, 320, 8, 2f, WHITE);
@@ -115,8 +140,14 @@ class DraftScreen extends Screen {
 
         State.Seat me = s.you() >= 0 && s.you() < s.seats().length ? s.seats()[s.you()] : null;
         if (s.phase() == State.LOBBY) {
-            button("MULAI", 250, 318, 140, 26, 0xFF0A8A0A, () -> DraftClient.send(3));
-            modeButton(s, 250, 286, 140, 24);
+            if (s.dev().admin()) {
+                button("MULAI", 250, 318, 140, 26, 0xFF0A8A0A, () -> DraftClient.send(3));
+                modeButton(s, 250, 290, 140, 22);
+            } else {
+                text("Nunggu admin mulai game...", 320, 322, 1.5f, GOLD);
+            }
+        } else if (s.phase() == State.DRAFT && me != null && s.round() == 7) {
+            bench(s, me);
         } else if (s.phase() == State.DRAFT && me != null) {
             boolean rolling = DraftClient.ANIM.rolling(me.name());
             String line = rolling ? "ROLLING..." : me.picked() ? "Nunggu pemain lain..." : "KAMU DAPET " + me.rolledName().toUpperCase(Locale.ROOT);
@@ -129,6 +160,20 @@ class DraftScreen extends Screen {
             DraftClient.send(4);
             onClose();
         });
+    }
+
+    private void bench(State s, State.Seat me) {
+        boolean rolling = DraftClient.ANIM.rolling(me.name());
+        State.Extra mine = s.extra()[s.you()];
+        String line = me.picked() ? "SIAP! Nunggu pemain lain..." : rolling ? "ROLLING..."
+                : swap < 0 ? "BENCH: " + mine.benchName() + "  -  klik stat buat tukar"
+                : mine.benchName() + " masuk " + STATS[swap] + ", " + me.picks()[swap].name() + " ke bench";
+        fitted(line, 320, 300, 600, swap < 0 ? WHITE : GOLD);
+        if (me.picked() || rolling) return;
+        int glow = (int) (pulse() * 4);
+        g.fill(330 - glow, 320 - glow, 450 + glow, 346 + glow, alpha(0xFF7CFF6B, 90));
+        button(swap < 0 ? "READY (ga tukar)" : "READY (tukar)", 330, 320, 120, 26, 0xFF0A8A0A,
+                () -> DraftClient.send(6, swap < 0 ? 5 : swap));
     }
 
     private static int columnX(int index, int count) {
@@ -147,23 +192,58 @@ class DraftScreen extends Screen {
 
         card(s, seat, cx);
         for (int j = 0; j < 5; j++) {
-            int y = 176 + j * 22;
+            int y = 170 + j * 19;
             int x = cx + 16;
             textRight(STATS[j], x - 5, y + 5, STAT[j]);
             State.Pick pick = seat.picks()[j];
             boolean open = mine && s.phase() == State.DRAFT && pick == null && !seat.picked()
                     && !DraftClient.ANIM.rolling(seat.name());
-            int border = open && over(x, y, 18, 18) ? WHITE : STAT[j];
+            boolean swappable = mine && s.phase() == State.DRAFT && s.round() == 7 && !seat.picked()
+                    && !DraftClient.ANIM.rolling(seat.name());
+            int border = (open || swappable) && over(x, y, 18, 18) ? WHITE : STAT[j];
             g.fill(x - 1, y - 1, x + 19, y + 19, border);
             gradient(x, y, 18, 18, mix(STAT[j], 0xFF000000, open ? 0.3f : 0.7f), 0xFF14142E);
             if (pick != null && !DraftClient.ANIM.flying(seat.name(), j)) {
-                image(pick.id(), pick.name(), x, y, 18, 18);
+                boolean preview = swappable && swap == j;
+                State.Extra extra = s.extra()[index];
+                if (preview) image(extra.benchId(), extra.benchName(), x, y, 18, 18);
+                else image(pick.id(), pick.name(), x, y, 18, 18);
+                rarity(preview ? extra.benchRarity() : extra.picks()[j], x, y, 18, 18);
+                if (preview) {
+                    outline(x - 3, y - 3, 24, 24, mix(GOLD, WHITE, pulse()), 2);
+                    text("<>", x + 30 + (int) (pulse() * 3), y + 5, 1f, GOLD);
+                }
+                if (swappable) {
+                    int stat = j;
+                    hits.add(new Hit(cx - 50, y, 85, 18, () -> swap = swap == stat ? -1 : stat));
+                }
             } else if (open) {
                 text("+", x + 9, y + 1, 2f, WHITE);
                 int stat = j;
                 // the label is clickable too
                 hits.add(new Hit(cx - 50, y, 85, 18, () -> DraftClient.send(1, stat)));
             }
+        }
+        benchSlot(s, seat, index, cx, mine);
+    }
+
+    private void benchSlot(State s, State.Seat seat, int index, int cx, boolean mine) {
+        int x = cx + 16, y = 170 + 5 * 19;
+        State.Extra extra = s.extra()[index];
+        boolean filled = !extra.benchId().isEmpty();
+        boolean open = mine && !filled && s.phase() == State.DRAFT && s.round() < 7 && !seat.picked()
+                && !DraftClient.ANIM.rolling(seat.name());
+        textRight("Bench", x - 5, y + 5, GOLD);
+        g.fill(x - 1, y - 1, x + 19, y + 19, open && over(x, y, 18, 18) ? WHITE : GOLD);
+        gradient(x, y, 18, 18, open ? 0xFF6A5210 : 0xFF2A2410, 0xFF14142E);
+        if (filled && !DraftClient.ANIM.flying(seat.name(), 5)) {
+            boolean preview = mine && s.round() == 7 && swap >= 0 && !seat.picked() && seat.picks()[swap] != null;
+            if (preview) image(seat.picks()[swap].id(), seat.picks()[swap].name(), x, y, 18, 18);
+            else image(extra.benchId(), extra.benchName(), x, y, 18, 18);
+            rarity(preview ? extra.picks()[swap] : extra.benchRarity(), x, y, 18, 18);
+        } else if (open) {
+            text("+", x + 9, y + 1, 2f, GOLD);
+            hits.add(new Hit(cx - 50, y, 85, 18, () -> DraftClient.send(1, 5)));
         }
     }
 
@@ -196,6 +276,13 @@ class DraftScreen extends Screen {
         if (pop > 0) g.fill(x - grow, y - grow, x + size + grow, y + size + grow, (int) (pop * 160) << 24 | 0xFFFFFF);
         g.fill(x, y + size - 14, x + size, y + size, 0xB0000000);
         fitted(seat.rolledName(), cx, y + size - 11, size - 4, WHITE);
+        String rare = s.extra()[java.util.Arrays.asList(s.seats()).indexOf(seat)].rolled();
+        rarity(rare, x, y, size, size);
+        if (showRarity && !rare.isEmpty()) {
+            g.fill(x, y, x + size, y + 10, alpha(rarityColor(rare), 210));
+            fitted(rare.toUpperCase(Locale.ROOT), cx, y + 1, size - 4, WHITE);
+        }
+        if (s.round() == 7) text("BENCH", cx, y + 12, 1f, mix(GOLD, WHITE, pulse()));
     }
 
     private void flies(State s, int count) {
@@ -208,7 +295,7 @@ class DraftScreen extends Screen {
                 float e = t * t * (3 - 2 * t);
                 int size = (int) (76 + (18 - 76) * e);
                 int x = (int) (cx - 38 + (cx + 16 - (cx - 38)) * e);
-                int y = (int) (86 + (176 + fly.stat() * 22 - 86) * e - Math.sin(t * Math.PI) * 24);
+                int y = (int) (86 + (170 + fly.stat() * 19 - 86) * e - Math.sin(t * Math.PI) * 24);
                 g.fill(x - 2, y - 2, x + size + 2, y + size + 2, GOLD);
                 image(fly.image(), "?", x, y, size, size);
             }
@@ -245,6 +332,7 @@ class DraftScreen extends Screen {
                 } else {
                     textRight(CODES[j], x - 5, y + 8, STAT[j]);
                 }
+                rarity(s.extra()[i].picks()[j], x, y, 24, 24);
                 text(String.valueOf(pick.value()), x + 20, y + 16, 1f, pick.value() >= 85 ? GOLD : WHITE);
                 shown += pick.value();
             }
@@ -292,6 +380,7 @@ class DraftScreen extends Screen {
             g.fill(x + 40, y + 12, x + 40 + Math.clamp(pick.value(), 0, 100) * 28 / 100, y + 18, STAT[j]);
             smallRight(pick.name(), x - 6, y + 20, 0xFFBBBBBB);
             image(pick.id(), pick.name(), x, y, 34, 34);
+            rarity(DraftClient.state.extra()[detail].picks()[j], x, y, 34, 34);
             text(String.valueOf(pick.value()), x + 30, y + 22, 1.5f, WHITE);
         }
 
@@ -303,6 +392,14 @@ class DraftScreen extends Screen {
         panel(260, 248, 120, 40, GOLD);
         text("AVG SCORE", 320, 253, 1f, WHITE);
         text(String.format(Locale.US, "%.1f", seat.total() / 5.0), 320, 267, 2f, WHITE);
+
+        State.Extra extra = DraftClient.state.extra()[detail];
+        if (!extra.benchId().isEmpty()) {
+            int bob = (int) (pulse() * 2);
+            image(extra.benchId(), extra.benchName(), 262, 291 - bob, 22, 22);
+            rarity(extra.benchRarity(), 262, 291 - bob, 22, 22);
+            fitted("BENCH: " + extra.benchName(), 340, 298, 100, GOLD);
+        }
 
         radar(seat, 510, 198, 72, Math.min(1, t / 800f));
         button("KEMBALI", 400, 318, 90, 24, 0xFF3060A0, () -> detail = -1);
@@ -341,13 +438,48 @@ class DraftScreen extends Screen {
         }
     }
 
+    // drawn over everything; clearing the hits keeps the screen underneath from being clicked
+    private void devPanel(State s) {
+        hits.clear();
+        g.fill(0, 0, 640, 360, 0xB0000000);
+        panel(180, 40, 280, 282, 0xFFC56BFF);
+        text("DEVELOPER", 320, 48, 2f, GOLD);
+        State.Dev dev = s.dev();
+        boolean lobby = s.phase() != State.DRAFT;
+        stepper("Reroll", String.valueOf(dev.rerolls()), 76, 0, 1);
+        stepper("Timer spin", dev.timer() + " dtk", 102, 3, 4);
+        stepper("Timer swap", dev.benchTimer() + " dtk", 128, 5, 6);
+        button("RARITY: " + (dev.rarity() ? "ON" : "OFF"), 200, 156, 240, 20,
+                dev.rarity() ? 0xFF7A3FB0 : 0xFF555555, () -> DraftClient.send(8, 2));
+        button("MODE: " + MODES[s.mode()], 200, 182, 240, 20, lobby ? 0xFF3060A0 : 0xFF555555,
+                lobby ? () -> DraftClient.send(8, 11) : null);
+        button("TAMBAH BOT", 200, 208, 116, 20, lobby ? 0xFF3060A0 : 0xFF555555, lobby ? () -> DraftClient.send(8, 7) : null);
+        button("HAPUS BOT", 324, 208, 116, 20, lobby ? 0xFF3060A0 : 0xFF555555, lobby ? () -> DraftClient.send(8, 9) : null);
+        if (lobby) button("START GAME", 200, 240, 240, 26, 0xFF0A8A0A, () -> {
+            devOpen = false;
+            DraftClient.send(8, 10);
+        });
+        else button("STOP GAME", 200, 240, 240, 26, 0xFFB01505, () -> DraftClient.send(8, 8));
+        text("Reroll berlaku di game berikutnya", 320, 274, 1f, 0xFFCCCCCC);
+        button("TUTUP", 270, 292, 100, 20, 0xFF555555, () -> devOpen = false);
+    }
+
+    private void stepper(String label, String value, int y, int minus, int plus) {
+        textRight(label, 290, y + 6, WHITE);
+        button("-", 302, y, 24, 20, 0xFFB01505, () -> DraftClient.send(8, minus));
+        text(value, 366, y + 6, 1f, GOLD);
+        button("+", 406, y, 24, 20, 0xFF0A8A0A, () -> DraftClient.send(8, plus));
+    }
+
     private void modeButton(State s, int x, int y, int w, int h) {
         button("MODE: " + MODES[s.mode()], x, y, w, h, 0xFF3060A0, () -> DraftClient.send(5));
     }
 
     private void bottomButtons() {
-        modeButton(DraftClient.state, 60, 318, 120, 24);
-        button("REMATCH", 190, 318, 110, 24, 0xFFE08A10, () -> DraftClient.send(3));
+        if (DraftClient.state.dev().admin()) {
+            modeButton(DraftClient.state, 60, 318, 120, 24);
+            button("REMATCH", 190, 318, 110, 24, 0xFFE08A10, () -> DraftClient.send(3));
+        }
         button("LEAVE", 310, 318, 80, 24, 0xFFB01505, () -> {
             DraftClient.send(4);
             onClose();
@@ -392,6 +524,49 @@ class DraftScreen extends Screen {
             int y = Math.floorMod(i * 53 + (int) (t / (8 + i % 6 * 2)), 360);
             g.fill(x, y, x + 2 + i % 2, y + 4, alpha(PLAYER[i % PLAYER.length], 200));
         }
+    }
+
+    private void outline(int x, int y, int w, int h, int color, int t) {
+        g.fill(x, y, x + w, y + t, color);
+        g.fill(x, y + h - t, x + w, y + h, color);
+        g.fill(x, y + t, x + t, y + h - t, color);
+        g.fill(x + w - t, y + t, x + w, y + h - t, color);
+    }
+
+    private int rarityColor(String rare) {
+        return switch (rare.toUpperCase(Locale.ROOT)) {
+            case "UNCOMMON" -> 0xFF4CD964;
+            case "RARE" -> 0xFF2E8BFF;
+            case "EPIC" -> 0xFFB04CFF;
+            case "LEGENDARY", "MYTHIC" -> 0xFFFFB800;
+            case "SECRET" -> PLAYER[(int) (now / 120 % PLAYER.length)];
+            default -> 0xFFB8C0CC;
+        };
+    }
+
+    /** Animated frame per rarity: the higher the tier, the more moving parts. */
+    private void rarity(String rare, int x, int y, int w, int h) {
+        if (!showRarity || rare.isEmpty()) return;
+        String tier = rare.toUpperCase(Locale.ROOT);
+        int color = rarityColor(tier), thick = w > 40 ? 3 : 1;
+        outline(x - thick, y - thick, w + thick * 2, h + thick * 2, color, thick);
+        int sparks = switch (tier) {
+            case "RARE" -> 1;
+            case "EPIC" -> 3;
+            case "LEGENDARY", "MYTHIC" -> 6;
+            case "SECRET" -> 10;
+            default -> 0;
+        };
+        for (int i = 0; i < sparks; i++) {
+            int around = 2 * (w + h);
+            int at = (int) ((now / 12 + (long) i * around / sparks) % around);
+            int px = at < w ? x + at : at < w + h ? x + w : at < 2 * w + h ? x + 2 * w + h - at : x;
+            int py = at < w ? y : at < w + h ? y + at - w : at < 2 * w + h ? y + h : y + around - at;
+            int size = thick + (int) (pulse() * 2);
+            g.fill(px - size / 2, py - size / 2, px + size / 2 + 1, py + size / 2 + 1,
+                    tier.equals("SECRET") ? PLAYER[i % PLAYER.length] : WHITE);
+        }
+        if (sparks >= 6) outline(x - thick - 3, y - thick - 3, w + thick * 2 + 6, h + thick * 2 + 6, alpha(color, 60 + (int) (pulse() * 120)), 2);
     }
 
     private void polygon(float[] x, float[] y, int color) {
@@ -482,6 +657,9 @@ class DraftScreen extends Screen {
                 Hit h = hits.get(i);
                 if (x >= h.x() && x < h.x() + h.w() && y >= h.y() && y < h.y() + h.h()) {
                     hits.clear();
+                    clickAt = now;
+                    clickX = (int) x;
+                    clickY = (int) y;
                     h.action().run();
                     return true;
                 }

@@ -4,7 +4,7 @@ def mc = findProperty('mc') ?: '26.3'
 def fapi = findProperty('fapi') ?: '0.170.0+26.3'
 
 version = '1.0.0'
-base { archivesName = "animedraft-mc${mc}" }
+base { archivesName = "draftchar-mc${mc}" }
 
 dependencies {
     minecraft "com.mojang:minecraft:${mc}"

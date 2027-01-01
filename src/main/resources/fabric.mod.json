@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "animedraft",
   "version": "1.0.0",
-  "name": "AnimeDraft UI",
+  "name": "Draft Char",
   "environment": "client",
   "entrypoints": { "client": ["animedraft.DraftClient"] },
   "depends": { "fabricloader": ">=0.20.1", "minecraft": "~${mc}", "java": ">=25", "fabric-api": "*" }
